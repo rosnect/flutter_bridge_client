@@ -1,6 +1,7 @@
 // Copyright 2026 Rosnect contributors.
 // SPDX-License-Identifier: Apache-2.0
 
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:ros2_embedded_bridge_client/ros2_embedded_bridge_client.dart';
 import 'live_sensors.dart';
@@ -10,6 +11,8 @@ import 'rosnect_style.dart';
 
 String sensorStatus(LiveSensors live, PhoneSensorKind kind) {
   if (!(live.available[kind] ?? false)) return 'Unavailable';
+  final conflict = live.captureConflict(kind);
+  if (conflict != null) return conflict;
   if (live.errors.containsKey(kind)) return 'Needs attention';
   if (!live.sensors[kind]!.enabled) return 'Off';
   if (!live.session.isConnected) return 'Connect to stream';
@@ -82,7 +85,9 @@ class SensorPage extends StatelessWidget {
                               5),
                   delegate: SliverChildListDelegate([
                     for (final item in live.sensors.values)
-                      _SensorTile(live: live, item: item)
+                      if (item.definition.kind != PhoneSensorKind.lidar ||
+                          live.available[PhoneSensorKind.lidar] == true)
+                        _SensorTile(live: live, item: item)
                   ]),
                 )),
           ]));
@@ -134,11 +139,13 @@ class _SensorTile extends StatelessWidget {
                                       label: '${item.definition.name} sharing',
                                       child: Switch(
                                           value: active,
-                                          onChanged:
-                                              live.available[kind] == true
-                                                  ? (value) =>
-                                                      live.enable(kind, value)
-                                                  : null)))),
+                                          onChanged: live.available[kind] ==
+                                                      true &&
+                                                  live.captureConflict(kind) ==
+                                                      null
+                                              ? (value) =>
+                                                  live.enable(kind, value)
+                                              : null)))),
                         ]),
                     const SizedBox(height: 12),
                     Text(item.definition.name,
@@ -220,7 +227,8 @@ class _SensorDetailPageState extends State<SensorDetailPage> {
                         title: Text(sensorStatus(live, kind)),
                         subtitle: Text(item.definition.description),
                         value: item.enabled,
-                        onChanged: live.available[kind] == true
+                        onChanged: live.available[kind] == true &&
+                                live.captureConflict(kind) == null
                             ? (v) => live.enable(kind, v)
                             : null)),
                 if (live.errors[kind] != null)
@@ -228,11 +236,26 @@ class _SensorDetailPageState extends State<SensorDetailPage> {
                       padding: const EdgeInsets.all(12),
                       child: Text(live.errors[kind]!,
                           style: TextStyle(color: colors.error))),
-                if (!item.enabled)
+                if (!item.enabled &&
+                    live.available[kind] == true &&
+                    live.captureConflict(kind) == null)
                   const Padding(
                       padding: EdgeInsets.all(12),
                       child:
                           Text('Turn this sensor on to stream new readings.')),
+                if (kind == PhoneSensorKind.lidar && item.enabled) ...[
+                  const SizedBox(height: 12),
+                  if (live.latest[kind]
+                      case {'preview': final Uint8List preview})
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: Image.memory(preview,
+                          gaplessPlayback: true, fit: BoxFit.contain),
+                    ),
+                  const SizedBox(height: 8),
+                  const Text(
+                      'Depth map · Brighter areas are closer. Black means no return.'),
+                ],
                 if (kind == PhoneSensorKind.camera) ...[
                   const SizedBox(height: 12),
                   ClipRRect(
@@ -427,7 +450,7 @@ class _SensorDetailPageState extends State<SensorDetailPage> {
                       ListTile(
                           contentPadding: EdgeInsets.zero,
                           title: const Text('ROS message type'),
-                          subtitle: Text(sensorMessageTypes[kind]!)),
+                          subtitle: Text(live.messageType(kind))),
                       if (topic != null)
                         ListTile(
                             contentPadding: EdgeInsets.zero,

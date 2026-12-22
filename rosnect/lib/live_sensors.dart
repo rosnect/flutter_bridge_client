@@ -17,19 +17,26 @@ const sensorMessageTypes = <PhoneSensorKind, String>{
   PhoneSensorKind.light: 'sensor_msgs/msg/Illuminance',
   PhoneSensorKind.barometer: 'sensor_msgs/msg/FluidPressure',
   PhoneSensorKind.camera: 'sensor_msgs/msg/CompressedImage',
+  PhoneSensorKind.lidar: 'sensor_msgs/msg/PointCloud2',
   PhoneSensorKind.battery: 'sensor_msgs/msg/BatteryState',
   PhoneSensorKind.microphone: 'std_msgs/msg/String',
   PhoneSensorKind.touch: 'std_msgs/msg/String',
 };
-String sensorTopic(PhoneSensorKind kind) =>
-    kind == PhoneSensorKind.camera ? 'camera/image/compressed' : kind.name;
+String sensorTopic(PhoneSensorKind kind) => switch (kind) {
+      PhoneSensorKind.camera => 'camera/image/compressed',
+      PhoneSensorKind.lidar => 'lidar/points',
+      _ => kind.name,
+    };
 
 Map<String, Object?> sensorRosValue(
     PhoneSensorKind kind, Object raw, int timestamp) {
   final header = <String, Object?>{
     'stamp': {'sec': timestamp ~/ 1000, 'nanosec': timestamp % 1000 * 1000000},
-    'frame_id':
-        kind == PhoneSensorKind.camera ? 'phone_camera_optical' : 'phone_link',
+    'frame_id': switch (kind) {
+      PhoneSensorKind.camera => 'phone_camera_optical',
+      PhoneSensorKind.lidar => 'phone_lidar_optical',
+      _ => 'phone_link',
+    },
   };
   Map<String, Object?> vector(List values, [double scale = 1]) => {
         'x': (values[0] as num) * scale,
@@ -80,10 +87,16 @@ Map<String, Object?> sensorRosValue(
           'service': location['provider'] == 'gps' ? 1 : 0
         },
         'latitude': location['latitude'], 'longitude': location['longitude'],
-        // Android altitude is WGS84 ellipsoid height; an absent value stays absent.
+        // Both platforms supply WGS84 ellipsoid height only when available.
         if (location.containsKey('altitude')) 'altitude': location['altitude'],
         'position_covariance': covariance, 'position_covariance_type': 0
       };
+    case PhoneSensorKind.lidar:
+      final xyz = (raw as Map)['xyz'] as Uint8List;
+      if (xyz.isEmpty || xyz.length % 12 != 0 || xyz.length > 128 * 96 * 12) {
+        throw const FormatException('Invalid LiDAR point buffer');
+      }
+      return {'header': header, 'xyz_base64': base64Encode(xyz)};
     case PhoneSensorKind.camera:
       return {
         'header': header,
@@ -94,8 +107,9 @@ Map<String, Object?> sensorRosValue(
       final battery = Map<String, Object?>.from(raw as Map);
       return {
         'header': header,
-        'voltage': battery['voltage'],
-        'temperature': battery['temperature'],
+        if (battery['voltage'] != null) 'voltage': battery['voltage'],
+        if (battery['temperature'] != null)
+          'temperature': battery['temperature'],
         if ((battery['percentage'] as num? ?? -1) >= 0)
           'percentage': battery['percentage'],
         'present': true,
@@ -108,11 +122,13 @@ Map<String, Object?> sensorRosValue(
 }
 
 class LiveSensors extends ChangeNotifier with WidgetsBindingObserver {
-  LiveSensors(this.session) : interfaces = DeviceInterfaces(session) {
+  LiveSensors(this.session, {String? operatingSystem})
+      : _platform = operatingSystem ?? Platform.operatingSystem,
+        interfaces = DeviceInterfaces(session) {
     interfaces.addListener(_changed);
     session.addListener(_changed);
     WidgetsBinding.instance.addObserver(this);
-    if (Platform.isAndroid) {
+    if (_supportsCapture) {
       _events = const EventChannel('rosnect/sensor_events')
           .receiveBroadcastStream()
           .listen(_event, onError: (Object e) {
@@ -121,11 +137,23 @@ class LiveSensors extends ChangeNotifier with WidgetsBindingObserver {
       });
       _loadCapabilities();
     } else {
-      globalError = 'Live capture currently supports Android phones.';
+      globalError = 'Live capture requires Android or iOS.';
     }
   }
   final ConnectionSession session;
   final DeviceInterfaces interfaces;
+  final String _platform;
+  bool get _supportsCapture => _platform == 'android' || _platform == 'ios';
+
+  String messageType(PhoneSensorKind kind) {
+    // The bridge requires voltage for BatteryState. UIKit only provides
+    // charge fraction and state, so use the bridge's structured JSON fallback.
+    if (_platform == 'ios' && kind == PhoneSensorKind.battery) {
+      return 'std_msgs/msg/String';
+    }
+    return sensorMessageTypes[kind]!;
+  }
+
   static const _native = MethodChannel('rosnect/sensors');
   final Map<PhoneSensorKind, EnabledPhoneSensor> sensors = {
     for (final item in defaultSensorSelection()) item.definition.kind: item,
@@ -154,14 +182,30 @@ class LiveSensors extends ChangeNotifier with WidgetsBindingObserver {
         available[kind] = caps[kind.name] ?? false;
       }
     } on Object catch (e) {
-      globalError = 'Live capture is currently supported on Android. $e';
+      globalError = 'Unable to check sensor availability. $e';
     }
     _notify();
   }
 
   bool get streaming => session.isConnected && interfaces.ready && _foreground;
 
+  // ARKit and the standalone camera both need exclusive camera access.
+  String? captureConflict(PhoneSensorKind kind) {
+    if (kind == PhoneSensorKind.lidar &&
+        sensors[PhoneSensorKind.camera]!.enabled) {
+      return 'Turn off Camera to use LiDAR';
+    }
+    if (kind == PhoneSensorKind.camera &&
+        sensors[PhoneSensorKind.lidar]!.enabled) {
+      return 'Turn off LiDAR to use Camera';
+    }
+    return null;
+  }
+
   Future<void> enable(PhoneSensorKind kind, bool value) async {
+    if (value &&
+        (captureConflict(kind) != null ||
+            (kind == PhoneSensorKind.lidar && available[kind] != true))) return;
     errors.remove(kind);
     if (value && subscriptions.containsKey(sensors[kind]!.identifier)) {
       errors[kind] = 'A command subscription already uses this identifier';
@@ -172,6 +216,7 @@ class LiveSensors extends ChangeNotifier with WidgetsBindingObserver {
     if (!value) {
       await _stop(kind);
       if (kind == PhoneSensorKind.camera) cameraPreview = null;
+      if (kind == PhoneSensorKind.lidar) latest.remove(kind);
     }
     _advertise();
   }
@@ -231,7 +276,7 @@ class LiveSensors extends ChangeNotifier with WidgetsBindingObserver {
           'direction': 'DEVICE_TO_ROS',
           'value_type': 'JSON',
           'ros_topic': sensorTopic(item.definition.kind),
-          'ros_message_type': sensorMessageTypes[item.definition.kind],
+          'ros_message_type': messageType(item.definition.kind),
         },
       for (final entry in subscriptions.entries)
         {
@@ -244,6 +289,7 @@ class LiveSensors extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> cameraOptions({bool? front, int? fps}) async {
+    errors.remove(PhoneSensorKind.camera);
     if (front != null) frontCamera = front;
     if (fps != null) cameraFps = fps;
     await _stop(PhoneSensorKind.camera);
@@ -369,7 +415,10 @@ class LiveSensors extends ChangeNotifier with WidgetsBindingObserver {
         state == AppLifecycleState.hidden) {
       _foreground = false;
       _changed();
-    } else if (state == AppLifecycleState.resumed) {
+    } else if (state == AppLifecycleState.resumed &&
+        (!_foreground || _platform == 'android')) {
+      // An iOS permission sheet briefly makes the app inactive without
+      // stopping capture. Restart only after a real background transition.
       _foreground = true;
       _running.clear();
       _changed();
@@ -389,7 +438,7 @@ class LiveSensors extends ChangeNotifier with WidgetsBindingObserver {
     interfaces.removeListener(_changed);
     interfaces.dispose();
     _events?.cancel();
-    if (Platform.isAndroid) {
+    if (_supportsCapture) {
       _native.invokeMethod<void>('stopAll').catchError((Object _) {});
     }
     super.dispose();

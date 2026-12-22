@@ -13,6 +13,7 @@ enum PhoneSensorKind {
   microphone,
   battery,
   touch,
+  lidar,
 }
 
 /// Static labels and identifiers for a phone sensor.
@@ -131,6 +132,13 @@ const phoneSensorCatalog = <PhoneSensorDefinition>[
     name: 'Battery',
     defaultIdentifier: 'phone.battery',
     description: 'Battery level and charging state.',
+  ),
+  PhoneSensorDefinition(
+    kind: PhoneSensorKind.lidar,
+    name: 'LiDAR',
+    defaultIdentifier: 'phone.lidar',
+    description: '3D points in metres from the rear LiDAR scanner.',
+    requiresPermission: true,
   ),
   PhoneSensorDefinition(
     kind: PhoneSensorKind.touch,

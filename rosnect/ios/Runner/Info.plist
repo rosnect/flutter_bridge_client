@@ -4,6 +4,14 @@
 <dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Rosnect connects to your MQTT broker on the local network.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Rosnect shares enabled motion and pressure readings with your ROS bridge.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Rosnect shares your position with your ROS bridge while the Location sensor is on.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Rosnect uses the camera for video or LiDAR depth and sends the selected stream to your ROS bridge.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Rosnect measures sound levels for your ROS bridge. Only level readings are sent.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

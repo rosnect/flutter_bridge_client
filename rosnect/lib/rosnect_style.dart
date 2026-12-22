@@ -411,6 +411,16 @@ class _GlyphPainter extends CustomPainter {
         dot(16, 21);
         dot(9, 13, 1);
         dot(16, 10, 1);
+      case 'lidar':
+        for (final r in [6.0, 11.0, 16.0]) {
+          canvas.drawArc(
+              Rect.fromCircle(center: const Offset(16, 23), radius: r),
+              -math.pi * .78,
+              math.pi * .56,
+              false,
+              stroke);
+        }
+        dot(16, 23, 2);
       case 'camera':
         canvas.drawRRect(
             RRect.fromRectAndRadius(

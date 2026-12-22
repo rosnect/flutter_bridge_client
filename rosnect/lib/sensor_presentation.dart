@@ -90,6 +90,11 @@ List<SensorReading> sensorReadings(PhoneSensorKind kind, Object? raw) {
   }
 
   final readings = switch (kind) {
+    PhoneSensorKind.lidar => [
+        read('nearest', 'Nearest depth', 'm'),
+        read('farthest', 'Farthest depth', 'm'),
+        read('count', 'Points', 'pts'),
+      ],
     PhoneSensorKind.location => [
         read('latitude', 'Latitude', '°', decimals: 6),
         read('longitude', 'Longitude', '°', decimals: 6),

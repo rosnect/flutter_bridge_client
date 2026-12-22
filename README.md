@@ -10,7 +10,7 @@ session, and acknowledged device-advertised ROS interfaces.
 
 The reusable library is published separately from the
 [Rosnect phone application](https://github.com/rosnect/flutter_bridge_client/tree/main/rosnect).
-The phone app captures Android sensors and camera frames; this library supplies
+The phone app captures Android and iOS sensors and camera frames. This library supplies
 the connection/protocol layer and does not request camera or microphone access.
 
 ## Features
@@ -25,8 +25,8 @@ the connection/protocol layer and does not request camera or microphone access.
 
 Only MQTT is implemented. WebSocket and Redis enum values are reserved and throw
 `UnsupportedError`. Browser/WebSocket support is not provided. The library's
-MQTT transport can run on native Android, iOS and desktop Flutter applications;
-actual sensor capture in the separate Rosnect app is Android-only.
+MQTT transport can run on native Android, iOS and desktop Flutter applications.
+The separate Rosnect app supports live capture on Android and iOS.
 
 ## Installation
 
@@ -232,7 +232,7 @@ execution success.
 ## Rosnect app and development
 
 The separate [Rosnect app](https://github.com/rosnect/flutter_bridge_client/tree/main/rosnect)
-has editable MQTT settings, native Android sensors, camera preview, two-column
+has editable MQTT settings, native Android and iOS sensors, camera preview, two-column
 tiles, tap-to-open graphs, X/Y/Z selection, light/dark themes and a circular splash
 logo. See its README for capture support and app build instructions.
 
